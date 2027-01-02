@@ -1787,7 +1787,7 @@ h1.pg{font-size:22px;font-weight:800;margin:2px 2px 10px}
 .crow b{font-size:12.5px}.crow span{font-size:10px;color:var(--mut);display:block}
 .funchip{font-size:10px;color:var(--mut);background:var(--card2);border:1px solid var(--line2);border-radius:8px;padding:3px 8px;display:inline-block;margin:3px 3px 0 0}
 /* tabs */
-nav{position:fixed;bottom:0;left:0;right:0;z-index:45;display:grid;grid-template-columns:repeat(6,1fr);background:rgba(10,15,26,.96);backdrop-filter:blur(14px);border-top:1px solid var(--line2);padding:6px 4px calc(6px + var(--sab))}
+nav{position:fixed;bottom:0;left:0;right:0;z-index:45;display:grid;grid-template-columns:repeat(7,1fr);background:rgba(10,15,26,.96);backdrop-filter:blur(14px);border-top:1px solid var(--line2);padding:6px 4px calc(6px + var(--sab))}
 nav button{background:none;border:0;color:var(--mut);font-family:inherit;font-size:9.5px;font-weight:700;display:grid;justify-items:center;gap:3px;cursor:pointer;padding:4px 0;border-radius:10px}
 nav button svg{width:20px;height:20px}
 nav button.on{color:var(--grn)}
@@ -1857,8 +1857,8 @@ nav button.on .tiline{width:16px;height:2.5px;border-radius:2px;background:var(-
   <div id="topStrats"></div>
   <div class="sect"><h2>RECENT SIGNALS</h2><a onclick="go('signals')">See all ›</a></div>
   <div id="recentSigs"></div>
-  <div class="sect"><h2>نتایج بسته — خانه</h2><span class="ssub" style="font-size:10px">فقط مدت‌زمان</span></div>
-  <div class="card"><b style="font-size:13px">📊 نتایج امروز — خانه (⏱ مدت‌زمان پوزیشن)</b><div class="twrap" id="homeTable" style="margin-top:8px"></div></div>
+  <div class="sect"><h2>نتایج بسته — خانه</h2><span class="ssub" style="font-size:10px">مدت + بسته‌شدن</span></div>
+  <div class="card"><b style="font-size:13px">📊 نتایج امروز — خانه (⏱ مدت + 📅 بسته‌شدن)</b><div class="twrap" id="homeTable" style="margin-top:8px"></div></div>
  </section>
 
  <section class="page" id="pg-signals">
@@ -1939,6 +1939,13 @@ nav button.on .tiline{width:16px;height:2.5px;border-radius:2px;background:var(-
   <div class="card"><b style="font-size:13px">کنترل انتشار</b><div id="ctlSwitches" style="margin-top:6px"></div></div>
   <div class="card"><b style="font-size:13px">فانل اسکن</b><div id="ctlFunnel" style="margin-top:6px"></div></div>
  </section>
+
+ <section class="page" id="pg-daily">
+  <h1 class="pg">📅 روزانه</h1><div class="sub">همه روزها — تاریخچه کامل (اسکرول آزاد، بدون پرش)</div>
+  <div class="fchips" id="dailyChips"></div>
+  <div id="dailyCards"></div>
+  <div class="card"><b style="font-size:13px">جدول روزانه — همه روزها (📅 بسته‌شدن + ⏱ مدت)</b><div class="twrap" id="dailyTableAll" style="margin-top:8px"></div></div>
+ </section>
 </main>
 
 <div class="sheetbg" id="sheetbg" onclick="closeSheet()"></div>
@@ -1950,11 +1957,12 @@ nav button.on .tiline{width:16px;height:2.5px;border-radius:2px;background:var(-
  <button data-t="strategies"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>Strategies<span class="tiline"></span></button>
  <button data-t="alerts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9a6 6 0 1 1 12 0c0 5 2 6 2 6H4s2-1 2-6"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>Alerts<span class="tiline"></span></button>
  <button data-t="control"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h13M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Control<span class="tiline"></span></button>
+ <button data-t="daily"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>Daily<span class="tiline"></span></button>
  <button data-t="about"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="3.2"/><path d="M5 20c.8-4 3.5-6 7-6s6.2 2 7 6"/></svg>About<span class="tiline"></span></button>
 </nav>
 
 <script>
-let STATE=null,FILTER='ALL',PEND={paused:null,setups:null},NOTIF=new Set();
+let STATE=null,FILTER='ALL',DAILY_FILTER='ALL',PEND={paused:null,setups:null},NOTIF=new Set();let _lastScrollY=0;let _isNavScrolling=false;
 
 function fnum(v){return (v===null||v===undefined||v==='')?'—':String(v);}
 function pf(v){return parseFloat(String(v).replace(/,/g,''))}
@@ -2065,6 +2073,7 @@ async function pollV(){
 }
 function render(){
  if(!STATE)return;
+ const _saveY=window.scrollY; const _savePage=(document.querySelector('.page.on')||{}).id||''; const _wasDaily=_savePage==='pg-daily';
  if(STATE.demo)document.getElementById('demoBar').style.display='block';
  /* r55 LIVE CONFIRMS — «دقیقاً مثل تلگرام، همان لحظهٔ تأیید»
     r59.3 (Viva: «نوتیفیکیشن‌ها… نه سیگنال‌ها و نه استاپ‌ها و نه تی‌پی‌ها
@@ -2172,9 +2181,9 @@ function render(){
  function _closedTxt(x){ return fnum(x.closed_at_tehran || (x.closed_at?tehranFull(x.closed_at):'—')); }
  function tehranFull(iso){ try{ const d=new Date(iso); if(isNaN(d)) return fnum(iso); return d.toLocaleString('fa-IR',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});}catch(e){ return fnum(iso);} }
  function _durTxt(x){ return fnum(x.duration||'—'); }
- const _headHome=`<tr><th>SYMBOL</th><th>RES</th><th>PRICE</th><th>LEV</th><th>MARGIN PNL</th><th>USD</th><th>⏱ مدت</th></tr>`;
+ const _headHome=`<tr><th>SYMBOL</th><th>RES</th><th>PRICE</th><th>LEV</th><th>MARGIN PNL</th><th>USD</th><th>⏱ مدت</th><th>📅 بسته‌شدن</th></tr>`;
  const _headFull=`<tr><th>SYMBOL</th><th>RES</th><th>PRICE</th><th>LEV</th><th>MARGIN PNL</th><th>USD</th><th>⏱ مدت</th><th>📅 بسته‌شدن</th></tr>`;
- function _rowHome(x){ return `<tr><td><b>${fnum(x.symbol)}</b><br><span style="color:var(--mut);font-size:9px">${fnum(x.code)}</span></td><td>${resTag(x.result)}</td><td>${x.pnl!=null?(x.pnl>0?'+':'')+x.pnl+'%':'—'}</td><td>${x.leverage?x.leverage+'×':'—'}</td><td>${x.pnl_lev!=null?(x.pnl_lev>0?'+':'')+x.pnl_lev+'%':'—'}</td><td class="${x.pnl_usd>=0?'grn':'red'}">${x.pnl_usd!=null?money(x.pnl_usd):'—'}</td><td style="font-size:10px;color:var(--tx)">${_durTxt(x)}</td></tr>`; }
+ function _rowHome(x){ return `<tr><td><b>${fnum(x.symbol)}</b><br><span style="color:var(--mut);font-size:9px">${fnum(x.code)}</span></td><td>${resTag(x.result)}</td><td>${x.pnl!=null?(x.pnl>0?'+':'')+x.pnl+'%':'—'}</td><td>${x.leverage?x.leverage+'×':'—'}</td><td>${x.pnl_lev!=null?(x.pnl_lev>0?'+':'')+x.pnl_lev+'%':'—'}</td><td class="${x.pnl_usd>=0?'grn':'red'}">${x.pnl_usd!=null?money(x.pnl_usd):'—'}</td><td style="font-size:10px;color:var(--tx)">${_durTxt(x)}</td><td style="font-size:10px;direction:ltr">${_closedTxt(x)}</td></tr>`; }
  function _rowFull(x){ return `<tr><td><b>${fnum(x.symbol)}</b><br><span style="color:var(--mut);font-size:9px">${fnum(x.code)}</span></td><td>${resTag(x.result)}</td><td>${x.pnl!=null?(x.pnl>0?'+':'')+x.pnl+'%':'—'}</td><td>${x.leverage?x.leverage+'×':'—'}</td><td>${x.pnl_lev!=null?(x.pnl_lev>0?'+':'')+x.pnl_lev+'%':'—'}</td><td class="${x.pnl_usd>=0?'grn':'red'}">${x.pnl_usd!=null?money(x.pnl_usd):'—'}</td><td style="font-size:10px;color:var(--tx)">${_durTxt(x)}</td><td style="font-size:10px;direction:ltr">${_closedTxt(x)}</td></tr>`; }
  // خانه: فقط مدت‌زمان (بدون تاریخ بسته‌شدن)
  const _homeEl=document.getElementById('homeTable');
@@ -2187,6 +2196,28 @@ function render(){
  const _filt={fut:rr.filter(x=>!_isSpot(x)), spot:rr.filter(_isSpot), excl:rr.filter(_isExclusive), daily:rr.filter(_isDaily)};
  const _map={futTable:'fut',spotTable:'spot',exclusiveTable:'excl',dailyTable:'daily'};
  Object.entries(_map).forEach(([elId,key])=>{ const el=document.getElementById(elId); if(!el) return; const lst=_filt[key]||[]; el.innerHTML=lst.length?`<table class="rtable">${_headFull}`+lst.map(_rowFull).join('')+'</table>':'<div class="empty" style="padding:12px">در این دسته نتیجهٔ بسته‌ای نیست</div>'; });
+
+ // ── روزانه (همه روزها) — کارت‌های جمع‌وجور دقیقاً مثل صفحه اصلی (۲ ردیف با کلید)
+ try{
+  const _dailyAll=(STATE.results&&STATE.results.rows)||(STATE.feed||[]).filter(x=>x.result==='WIN'||x.result==='LOSS');
+  const _groupByDay={};
+  _dailyAll.forEach(x=>{ const k=(x.closed_at_tehran||tehranFull(x.closed_at)||'').split(' ')[0]||'—'; if(!_groupByDay[k]) _groupByDay[k]=[]; _groupByDay[k].push(x); });
+  const _days=Object.keys(_groupByDay).sort((a,b)=> b.localeCompare(a));
+  const _dailyChipsEl=document.getElementById('dailyChips');
+  if(_dailyChipsEl) _dailyChipsEl.innerHTML=['ALL',..._days.slice(0,8)].map(d=>`<button class="fchip ${DAILY_FILTER===d?'on':''}" onclick="setDailyFilter('${d}')">${d==='ALL'?'همه روزها':d}</button>`).join('');
+  let _dailyList=_dailyAll;
+  if(DAILY_FILTER!=='ALL') _dailyList=_groupByDay[DAILY_FILTER]||[];
+  const _dailyCardsEl=document.getElementById('dailyCards');
+  if(_dailyCardsEl){
+   if(!_dailyList.length) _dailyCardsEl.innerHTML='<div class="empty">هنوز معامله بسته‌ای نیست</div>';
+   else {
+    // کارت‌ها دقیقاً مثل خانه: ۲ ردیف با کلید (sigCard compact)
+    _dailyCardsEl.innerHTML=_dailyList.slice(0,80).map(sigCard).join('') + `<div class="ssub" style="text-align:center;margin:8px 0">${_dailyList.length} معامله — اسکرول آزاد</div>`;
+   }
+  }
+  const _dailyTableAllEl=document.getElementById('dailyTableAll');
+  if(_dailyTableAllEl) _dailyTableAllEl.innerHTML=_dailyList.length?`<table class="rtable">${_headFull}`+_dailyList.slice(0,120).map(_rowFull).join('')+'</table>':'<div class="empty">داده‌ای نیست</div>';
+ }catch(e){}
  // switches
  const c=(STATE.control||{}),base=Object.assign({},c.setups||{},PEND.setups||{});
  let html=`<div class="crow"><div style="flex:1"><b>توقف کل انتشار</b><span>master pause</span></div>
@@ -2200,6 +2231,8 @@ function render(){
   const t=fn[k]||{};return `<b style="font-size:11px;color:var(--tx)">${k}</b><div>`+
    Object.keys(t).filter(kk=>typeof t[kk]==='number'&&t[kk]>0).map(kk=>`<span class="funchip">${kk}: ${t[kk]}</span>`).join('')+'</div>';
  }).join('')||'<span class="ssub">—</span>';
+ // ── حفظ اسکرول برای صفحه روزانه (همه روزها) — رفع پرش فنری هر ۲ ثانیه
+ if(_wasDaily && !_isNavScrolling){ const _nowY=window.scrollY; if(Math.abs(_nowY-_saveY)>8){ requestAnimationFrame(()=>{ if((document.querySelector('.page.on')||{}).id==='pg-daily') window.scrollTo(0,_saveY); }); } }
  // notify on new hits
  if(('Notification'in window)&&Notification.permission==='granted'){
   (STATE.hits||[]).forEach(h=>{if(!NOTIF.has(h.code+h.kind)){NOTIF.add(h.code+h.kind);
@@ -2245,11 +2278,14 @@ document.getElementById('noteBtn').onclick=enablePush;
 /* r55: returning users with an existing subscription re-sync it silently */
 if(('Notification'in window)&&Notification.permission==='granted'&&'serviceWorker'in navigator)setTimeout(enablePush,2500);
 function go(t){
- document.querySelectorAll('.page').forEach(p=>p.classList.remove('on'));
- document.getElementById('pg-'+t).classList.add('on');
+ _isNavScrolling=true; document.querySelectorAll('.page').forEach(p=>p.classList.remove('on'));
+ const _el=document.getElementById('pg-'+t); if(_el) _el.classList.add('on');
  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
  window.scrollTo(0,0);
+ setTimeout(()=>_isNavScrolling=false,800);
 }
+function setDailyFilter(d){ DAILY_FILTER=d; render(); }
+window.addEventListener('scroll',()=>{ _lastScrollY=window.scrollY; }, {passive:true});
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>go(b.dataset.t));
 document.getElementById('refreshBtn').onclick=()=>{const b=document.getElementById('refreshBtn');b.classList.add('busy');load().finally(()=>setTimeout(()=>b.classList.remove('busy'),500))};
 /* control api */
