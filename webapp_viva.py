@@ -247,38 +247,113 @@ def _fmt_tehran(iso: str) -> str:
     return dt.astimezone(TEHRAN).strftime("%m-%d • %H:%M")
 
 
+def _fmt_tehran_full(iso: str) -> str:
+    """تاریخ و ساعت بسته‌شدن به وقت تهران — 2026/01/01 14:30"""
+    dt = _parse_iso(iso)
+    if dt is None:
+        return ""
+    try:
+        return dt.astimezone(TEHRAN).strftime("%Y/%m/%d %H:%M")
+    except Exception:
+        return str(iso or "")
+
+
+def _duration_fa_ms(ms: float) -> str:
+    """مدت‌زمان پوزیشن — همان duration_fa با همان نگارش (کمتر از یک دقیقه …)."""
+    try:
+        from smart_money.card_text import duration_fa as _df
+        return _df(ms)
+    except Exception:
+        pass
+    total_min = int(max(0.0, float(ms or 0.0)) // 60_000)
+    if total_min < 1:
+        return "کمتر از یک دقیقه"
+    if total_min < 60:
+        return f"{total_min} دقیقه"
+    hours, mins = divmod(total_min, 60)
+    if hours < 24:
+        return f"{hours} ساعت" + (f" و {mins} دقیقه" if mins else "")
+    days, hours = divmod(hours, 24)
+    return f"{days} روز" + (f" و {hours} ساعت" if hours else "")
+
+
+def _duration_fields(created_at: Any, closed_at: Any) -> Dict[str, Any]:
+    c_iso = str(created_at or "")
+    cl_iso = str(closed_at or "")
+    if not c_iso or not cl_iso:
+        return dict(closed_at="", closed_at_tehran="", duration="—", duration_ms=0)
+    dt1 = _parse_iso(c_iso)
+    dt2 = _parse_iso(cl_iso)
+    if dt1 is None or dt2 is None:
+        return dict(closed_at=cl_iso, closed_at_tehran=_fmt_tehran_full(cl_iso) if cl_iso else "", duration="—", duration_ms=0)
+    ms = max(0.0, (dt2 - dt1).total_seconds() * 1000.0)
+    return dict(
+        closed_at=cl_iso,
+        closed_at_tehran=_fmt_tehran_full(cl_iso),
+        duration=_duration_fa_ms(ms),
+        duration_ms=int(ms),
+    )
+
+
 def _demo_payload() -> Dict[str, Any]:
     now = datetime.now(timezone.utc)
     def iso_ago(**kw):
         return (now - timedelta(**kw)).isoformat()
+    # ── هر سیگنال بسته، closed_at + مدت پوزیشن (duration) هم دارد
+    def _demo_closed(created_iso: str, hrs: float) -> Dict[str, Any]:
+        try:
+            dt = datetime.fromisoformat(created_iso.replace("Z", "+00:00"))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            closed = dt + timedelta(hours=hrs)
+            c_iso = closed.isoformat()
+            return _duration_fields(created_iso, c_iso)
+        except Exception:
+            return dict(closed_at="", closed_at_tehran="", duration="—", duration_ms=0)
+    _t2 = iso_ago(hours=7); _d2 = _demo_closed(_t2, 5.5)
+    _t4 = iso_ago(days=1); _d4 = _demo_closed(_t4, 2.25)
     feed = [
         dict(signal_id="demo-1", symbol="BTCUSDT", source="TLBREAK", strategy_fa="شکست خط روند",
              direction="LONG", entry="64,250–64,900", sl="62,180", tp1="67,400", tp2="71,200",
              result="PENDING", pnl=None, score=9, style="SWING", code="VIVA-K001204", tf="4H",
              time=iso_ago(hours=2), spot=False, confirmed=True,
+             closed_at="", closed_at_tehran="", duration="—", duration_ms=0,
              summary="کلوز ۴ساعته بالای خط روند نزولی با حجم بالا؛ هدف اول پولبک روی خط شکست.",
              tp1_hit=False, tp2_hit=False),
         dict(signal_id="demo-2", symbol="ETHUSDT", source="PINWALLQ", strategy_fa="کیفیت پی‌ن‌بار",
              direction="LONG", entry="2,738–2,754", sl="2,688", tp1="2,815", tp2="2,910",
              result="WIN", pnl=2.8, score=8, style="SWING", code="VIVA-K001187", tf="1H",
-             time=iso_ago(hours=7), spot=False, confirmed=True, tp1_hit=True, tp2_hit=True,
+             time=_t2, spot=False, confirmed=True, tp1_hit=True, tp2_hit=True,
+             closed_at=_d2["closed_at"], closed_at_tehran=_d2["closed_at_tehran"], duration=_d2["duration"], duration_ms=_d2["duration_ms"],
              summary="پی‌ن‌بار بلند روی حمایت دی‌ماند با رد قوی؛ TP1 و TP2 هیت شد."),
         dict(signal_id="demo-3", symbol="SOLUSDT", source="SPOTBREAK", strategy_fa="شکست اسپات",
              direction="LONG", entry="151.2–152.4", sl="146.8", tp1="159.0", tp2="168.5",
              result="PENDING", pnl=None, score=8, style="SWING", code="VIVA-SPOT-E000318",
              tf="4H", time=iso_ago(hours=11), spot=True, confirmed=True, tp1_hit=False, tp2_hit=False,
+             closed_at="", closed_at_tehran="", duration="—", duration_ms=0,
              summary="شکست سقف الگوی پرچم صعودی در اسپات؛ ابزار لانگ/شورت ندارد."),
         dict(signal_id="demo-4", symbol="LINKUSDT", source="ALBROX", strategy_fa="البروکس",
              direction="SHORT", entry="14.85–15.05", sl="15.42", tp1="14.10", tp2="13.30",
              result="LOSS", pnl=-1.6, score=7, style="SWING", code="VIVA-K001101", tf="2H",
-             time=iso_ago(days=1), spot=False, confirmed=True, tp1_hit=False, tp2_hit=False,
+             time=_t4, spot=False, confirmed=True, tp1_hit=False, tp2_hit=False,
+             closed_at=_d4["closed_at"], closed_at_tehran=_d4["closed_at_tehran"], duration=_d4["duration"], duration_ms=_d4["duration_ms"],
              summary="البروکس نزولی؛ استاپ با فاصلهٔ کم هیت شد."),
         dict(signal_id="demo-5", symbol="HYPEUSDT", source="TLBREAK", strategy_fa="شکست خط روند",
              direction="LONG", entry="38.4–39.1", sl="36.9", tp1="41.8", tp2="45.5",
              result="CANCELLED", pnl=None, score=7, style="SWING", code="VIVA-K001088", tf="1H",
              time=iso_ago(days=2), spot=False, confirmed=False, tp1_hit=False, tp2_hit=False,
+             closed_at="", closed_at_tehran="", duration="—", duration_ms=0,
              summary="شکست لفظی بود و کلوز تأییدکننده نیامد؛ سناریو بسته شد."),
     ]
+    # enrich demo feed with margin/lev fields so table parity demo shows full columns
+    for _x in feed:
+        _x.setdefault("leverage",10); _x.setdefault("margin",100)
+        _p=_x.get("pnl"); _lev=int(_x.get("leverage") or 0); _mar=float(_x.get("margin") or 0)
+        _x.setdefault("pnl_lev", round(float(_p)*_lev,2) if _p is not None else None)
+        _x.setdefault("pnl_usd", round(_mar*float(_p)*_lev/100,2) if _p is not None else None)
+        _x.setdefault("created_at", _x.get("time",""))
+        _x.setdefault("telegram_text","")
+        _x.setdefault("ladder_targets",[]); _x.setdefault("current_sl",None); _x.setdefault("sl_moved",False)
     chains = [
         dict(signal_id="demo-1", symbol="BTCUSDT", badge="TLBREAK", direction="LONG",
              status="CONFIRMED", score=9, zone="64,250–64,900", updates=3,
@@ -321,8 +396,11 @@ def _demo_payload() -> Dict[str, Any]:
         dict(kind="tp1", symbol="BTCUSDT", code="VIVA-K001204", detail="هدف اول 67,400 هیت شد",
              pnl=None, time=iso_ago(hours=1)),
     ]
+    # results: demo closed trades (for home vs other-pages parity demo)
+    _demo_crows=[dict(symbol=x["symbol"],code=x["code"],result=x["result"],pnl=x.get("pnl"),leverage=10,margin=100,pnl_lev=(round(x["pnl"]*10,2) if x.get("pnl") is not None else None),pnl_usd=(round(100*x["pnl"]*10/100,2) if x.get("pnl") is not None else None),spot=x.get("spot",False),tf=x.get("tf",""),closed_at=x.get("closed_at",""),closed_at_tehran=x.get("closed_at_tehran",""),duration=x.get("duration","—"),duration_ms=x.get("duration_ms",0)) for x in feed if x.get("result") in ("WIN","LOSS")]
+    _usd=[float(x.get("pnl_usd") or 0) for x in _demo_crows]
     return dict(demo=True, feed=feed, chains=chains, live_positions=chains, analytics=analytics, hits=hits,
-                results=dict(rows=[], usd_total=0, usd_win=0, usd_loss=0),
+                results=dict(rows=_demo_crows, usd_total=round(sum(_usd),2), usd_win=round(sum(u for x,u in zip(_demo_crows,_usd) if x["result"]=="WIN"),2), usd_loss=round(sum(u for x,u in zip(_demo_crows,_usd) if x["result"]=="LOSS"),2)),
                 control=control_state(), scanner=dict(alive=True, mode="نمایشی"),
                 server_time=datetime.now(TEHRAN).strftime("%Y-%m-%d %H:%M"))
 
@@ -572,6 +650,7 @@ def _rebuild_state() -> Dict[str, Any]:
                 tp1_hit = bool(tp1_hit or lh1 or _lv41["hit_index"] >= 1)
                 tp2_hit = bool(lh2 or _lv41["hit_index"] >= 2)
                 tp3_hit = bool(_lv41["hit_index"] >= 3)
+                _dur = _duration_fields(created_at, closed_at)
                 feed.append(dict(
                     signal_id=str(sid or ""), symbol=symbol, source=source, strategy_fa=fa,
                     direction=direction, entry=_fmt_price(entry), sl=_fmt_price(sl),
@@ -599,6 +678,12 @@ def _rebuild_state() -> Dict[str, Any]:
                     pnl_usd=(round(float(margin_usd or 0) * float(pnl or 0)
                                    * float(leverage or 0) / 100.0, 2)
                              if pnl is not None else None),
+                    # ── بسته‌شدن + مدت پوزیشن (Tehran + human Persian)
+                    closed_at=_dur["closed_at"],
+                    closed_at_tehran=_dur["closed_at_tehran"],
+                    duration=_dur["duration"],
+                    duration_ms=_dur["duration_ms"],
+                    created_at=str(created_at or ""),
                 ))
                 feed[-1]["telegram_text"] = _app_text42.get(str(sid or ""), "")
             # App is a same-day journal: headline totals are derived from the
@@ -1702,7 +1787,7 @@ h1.pg{font-size:22px;font-weight:800;margin:2px 2px 10px}
 .crow b{font-size:12.5px}.crow span{font-size:10px;color:var(--mut);display:block}
 .funchip{font-size:10px;color:var(--mut);background:var(--card2);border:1px solid var(--line2);border-radius:8px;padding:3px 8px;display:inline-block;margin:3px 3px 0 0}
 /* tabs */
-nav{position:fixed;bottom:0;left:0;right:0;z-index:45;display:grid;grid-template-columns:repeat(6,1fr);background:rgba(10,15,26,.96);backdrop-filter:blur(14px);border-top:1px solid var(--line2);padding:6px 4px calc(6px + var(--sab))}
+nav{position:fixed;bottom:0;left:0;right:0;z-index:45;display:grid;grid-template-columns:repeat(7,1fr);background:rgba(10,15,26,.96);backdrop-filter:blur(14px);border-top:1px solid var(--line2);padding:6px 4px calc(6px + var(--sab))}
 nav button{background:none;border:0;color:var(--mut);font-family:inherit;font-size:9.5px;font-weight:700;display:grid;justify-items:center;gap:3px;cursor:pointer;padding:4px 0;border-radius:10px}
 nav button svg{width:20px;height:20px}
 nav button.on{color:var(--grn)}
@@ -1772,6 +1857,8 @@ nav button.on .tiline{width:16px;height:2.5px;border-radius:2px;background:var(-
   <div id="topStrats"></div>
   <div class="sect"><h2>RECENT SIGNALS</h2><a onclick="go('signals')">See all ›</a></div>
   <div id="recentSigs"></div>
+  <div class="sect"><h2>نتایج بسته — خانه</h2><span class="ssub" style="font-size:10px">مدت + بسته‌شدن</span></div>
+  <div class="card"><b style="font-size:13px">📊 نتایج امروز — خانه (⏱ مدت + 📅 بسته‌شدن)</b><div class="twrap" id="homeTable" style="margin-top:8px"></div></div>
  </section>
 
  <section class="page" id="pg-signals">
@@ -1844,8 +1931,20 @@ nav button.on .tiline{width:16px;height:2.5px;border-radius:2px;background:var(-
   <h1 class="pg">🎛 کنترل نتایج</h1><div class="sub">PnL به‌ازای لوریج و مارجین — همان امروز</div>
   <div class="tiles" id="ctlTiles"></div>
   <div class="card"><b style="font-size:13px">معاملاتِ بستهٔ امروز</b><div class="twrap" id="ctlTable" style="margin-top:8px"></div></div>
+  <!-- فیوچرز / اسپات / اختصاصی / روزانه — هر چهار بخش همان ستون‌های خانه را دارند + بسته‌شدن و مدت -->
+  <div class="card"><b style="font-size:13px">📈 فیوچرز — نتایج (📅 بسته‌شدن + ⏱ مدت)</b><div class="twrap" id="futTable" style="margin-top:8px"></div></div>
+  <div class="card"><b style="font-size:13px">💎 اسپات — نتایج (📅 بسته‌شدن + ⏱ مدت)</b><div class="twrap" id="spotTable" style="margin-top:8px"></div></div>
+  <div class="card"><b style="font-size:13px">⭐ اختصاصی — نتایج (📅 بسته‌شدن + ⏱ مدت)</b><div class="twrap" id="exclusiveTable" style="margin-top:8px"></div></div>
+  <div class="card"><b style="font-size:13px">📅 روزانه — نتایج (📅 بسته‌شدن + ⏱ مدت)</b><div class="twrap" id="dailyTable" style="margin-top:8px"></div></div>
   <div class="card"><b style="font-size:13px">کنترل انتشار</b><div id="ctlSwitches" style="margin-top:6px"></div></div>
   <div class="card"><b style="font-size:13px">فانل اسکن</b><div id="ctlFunnel" style="margin-top:6px"></div></div>
+ </section>
+
+ <section class="page" id="pg-daily">
+  <h1 class="pg">📅 روزانه</h1><div class="sub">همه روزها — تاریخچه کامل (اسکرول آزاد، بدون پرش)</div>
+  <div class="fchips" id="dailyChips"></div>
+  <div id="dailyCards"></div>
+  <div class="card"><b style="font-size:13px">جدول روزانه — همه روزها (📅 بسته‌شدن + ⏱ مدت)</b><div class="twrap" id="dailyTableAll" style="margin-top:8px"></div></div>
  </section>
 </main>
 
@@ -1858,15 +1957,17 @@ nav button.on .tiline{width:16px;height:2.5px;border-radius:2px;background:var(-
  <button data-t="strategies"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>Strategies<span class="tiline"></span></button>
  <button data-t="alerts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9a6 6 0 1 1 12 0c0 5 2 6 2 6H4s2-1 2-6"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>Alerts<span class="tiline"></span></button>
  <button data-t="control"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h13M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Control<span class="tiline"></span></button>
+ <button data-t="daily"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>Daily<span class="tiline"></span></button>
  <button data-t="about"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="3.2"/><path d="M5 20c.8-4 3.5-6 7-6s6.2 2 7 6"/></svg>About<span class="tiline"></span></button>
 </nav>
 
 <script>
-let STATE=null,FILTER='ALL',PEND={paused:null,setups:null},NOTIF=new Set();
+let STATE=null,FILTER='ALL',DAILY_FILTER='ALL',PEND={paused:null,setups:null},NOTIF=new Set();let _lastScrollY=0;let _isNavScrolling=false;
 
 function fnum(v){return (v===null||v===undefined||v==='')?'—':String(v);}
 function pf(v){return parseFloat(String(v).replace(/,/g,''))}
 function tehran(iso){try{const d=new Date(iso);return isNaN(d)?fnum(iso):d.toLocaleTimeString('fa-IR',{hour:'2-digit',minute:'2-digit'});}catch(e){return fnum(iso)}}
+function tehranFull(iso){try{const d=new Date(iso);return isNaN(d)?fnum(iso):d.toLocaleString('fa-IR',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});}catch(e){return fnum(iso)}}
 function ago(iso){try{const s=(Date.now()-new Date(iso).getTime())/1e3;if(!isFinite(s))return fnum(iso);
  if(s<3600)return Math.max(1,Math.round(s/60))+'m ago';if(s<86400)return Math.round(s/3600)+'h ago';return Math.round(s/86400)+'d ago'}catch(e){return fnum(iso)}}
 function money(v){return '$'+Number(v).toFixed(2)}
@@ -1917,6 +2018,8 @@ function sigCard(x){
    <div class="spill"><span>TP2${x.tp2_hit?' ✓':''}</span><b class="grn">${fnum(p2)}</b></div>
    ${t3?`<div class="spill"><span>TP3${x.tp3_hit?' ✓':''}</span><b class="grn">${fnum(t3)}</b></div>`:''}
    ${lv?`<div class="spill"><span>LIVE</span><b style="color:#e7edf6">${fnum(lv)}</b></div>`:''}
+   ${x.duration&&x.duration!=='—'?`<div class="spill"><span>⏱ مدت</span><b style="font-size:11px">${fnum(x.duration)}</b></div>`:''}
+   ${x.closed_at_tehran?`<div class="spill"><span>📅 بسته‌شدن</span><b style="font-size:10px;direction:ltr">${fnum(x.closed_at_tehran)}</b></div>`: (x.closed_at?`<div class="spill"><span>📅 بسته‌شدن</span><b style="font-size:10px">${tehranFull(x.closed_at)}</b></div>`:'' )}
   </div></div>`;
 }
 function toast(msg){
@@ -1970,6 +2073,7 @@ async function pollV(){
 }
 function render(){
  if(!STATE)return;
+ const _saveY=window.scrollY; const _savePage=(document.querySelector('.page.on')||{}).id||''; const _wasDaily=_savePage==='pg-daily';
  if(STATE.demo)document.getElementById('demoBar').style.display='block';
  /* r55 LIVE CONFIRMS — «دقیقاً مثل تلگرام، همان لحظهٔ تأیید»
     r59.3 (Viva: «نوتیفیکیشن‌ها… نه سیگنال‌ها و نه استاپ‌ها و نه تی‌پی‌ها
@@ -2073,12 +2177,47 @@ function render(){
   <div class="tile"><span>باخت‌ها</span><b class="red">${money(rb.usd_loss||0)}</b><i>—</i></div>
   <div class="tile"><span>وضعیت اسکنر</span><b style="font-size:15px" class="${(STATE.scanner||{}).alive?'grn':'red'}">${(STATE.scanner||{}).alive?'فعال':'خاموش'}</b><i>${fnum((STATE.server_time||''))}</i></div>`;
  const rr=(rb.rows||[]);
- document.getElementById('ctlTable').innerHTML=rr.length?`<table class="rtable"><tr><th>SYMBOL</th><th>RES</th><th>PRICE</th><th>LEV</th><th>MARGIN PNL</th><th>USD</th></tr>`+
-  rr.map(x=>`<tr><td><b>${fnum(x.symbol)}</b><br><span style="color:var(--mut);font-size:9px">${fnum(x.code)}</span></td>
-   <td>${resTag(x.result)}</td><td>${x.pnl!=null?(x.pnl>0?'+':'')+x.pnl+'%':'—'}</td><td>${x.leverage?x.leverage+'×':'—'}</td>
-   <td>${x.pnl_lev!=null?(x.pnl_lev>0?'+':'')+x.pnl_lev+'%':'—'}</td>
-   <td class="${x.pnl_usd>=0?'grn':'red'}">${x.pnl_usd!=null?money(x.pnl_usd):'—'}</td></tr>`).join('')+'</table>'
-  :'<div class="empty">امروز نتیجهٔ بسته‌ای ثبت نشده</div>';
+ // ── helper: tehran full + duration fallback
+ function _closedTxt(x){ return fnum(x.closed_at_tehran || (x.closed_at?tehranFull(x.closed_at):'—')); }
+ function tehranFull(iso){ try{ const d=new Date(iso); if(isNaN(d)) return fnum(iso); return d.toLocaleString('fa-IR',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});}catch(e){ return fnum(iso);} }
+ function _durTxt(x){ return fnum(x.duration||'—'); }
+ const _headHome=`<tr><th>SYMBOL</th><th>RES</th><th>PRICE</th><th>LEV</th><th>MARGIN PNL</th><th>USD</th><th>⏱ مدت</th><th>📅 بسته‌شدن</th></tr>`;
+ const _headFull=`<tr><th>SYMBOL</th><th>RES</th><th>PRICE</th><th>LEV</th><th>MARGIN PNL</th><th>USD</th><th>⏱ مدت</th><th>📅 بسته‌شدن</th></tr>`;
+ function _rowHome(x){ return `<tr><td><b>${fnum(x.symbol)}</b><br><span style="color:var(--mut);font-size:9px">${fnum(x.code)}</span></td><td>${resTag(x.result)}</td><td>${x.pnl!=null?(x.pnl>0?'+':'')+x.pnl+'%':'—'}</td><td>${x.leverage?x.leverage+'×':'—'}</td><td>${x.pnl_lev!=null?(x.pnl_lev>0?'+':'')+x.pnl_lev+'%':'—'}</td><td class="${x.pnl_usd>=0?'grn':'red'}">${x.pnl_usd!=null?money(x.pnl_usd):'—'}</td><td style="font-size:10px;color:var(--tx)">${_durTxt(x)}</td><td style="font-size:10px;direction:ltr">${_closedTxt(x)}</td></tr>`; }
+ function _rowFull(x){ return `<tr><td><b>${fnum(x.symbol)}</b><br><span style="color:var(--mut);font-size:9px">${fnum(x.code)}</span></td><td>${resTag(x.result)}</td><td>${x.pnl!=null?(x.pnl>0?'+':'')+x.pnl+'%':'—'}</td><td>${x.leverage?x.leverage+'×':'—'}</td><td>${x.pnl_lev!=null?(x.pnl_lev>0?'+':'')+x.pnl_lev+'%':'—'}</td><td class="${x.pnl_usd>=0?'grn':'red'}">${x.pnl_usd!=null?money(x.pnl_usd):'—'}</td><td style="font-size:10px;color:var(--tx)">${_durTxt(x)}</td><td style="font-size:10px;direction:ltr">${_closedTxt(x)}</td></tr>`; }
+ // خانه: فقط مدت‌زمان (بدون تاریخ بسته‌شدن)
+ const _homeEl=document.getElementById('homeTable');
+ if(_homeEl) _homeEl.innerHTML=rr.length?`<table class="rtable">${_headHome}`+rr.map(_rowHome).join('')+'</table>':'<div class="empty">امروز نتیجهٔ بسته‌ای ثبت نشده</div>';
+ document.getElementById('ctlTable').innerHTML=rr.length?`<table class="rtable">${_headFull}`+rr.map(_rowFull).join('')+'</table>':'<div class="empty">امروز نتیجهٔ بسته‌ای ثبت نشده</div>';
+ // ── فیوچرز / اسپات / اختصاصی / روزانه — همان ستون‌های خانه + بسته‌شدن (یکسان‌سازی)
+ function _isSpot(x){ return !!x.spot; }
+ function _isExclusive(x){ const c=(x.code||'').toUpperCase(); return c.includes('EXCL')||c.includes('VIP')||['YB','COW','STRK','MAGMA'].some(k=> (x.symbol||'').toUpperCase().includes(k)); }
+ function _isDaily(x){ const tf=(x.tf||'').toUpperCase(); return tf==='D'||tf==='1D'||tf==='DAILY'; }
+ const _filt={fut:rr.filter(x=>!_isSpot(x)), spot:rr.filter(_isSpot), excl:rr.filter(_isExclusive), daily:rr.filter(_isDaily)};
+ const _map={futTable:'fut',spotTable:'spot',exclusiveTable:'excl',dailyTable:'daily'};
+ Object.entries(_map).forEach(([elId,key])=>{ const el=document.getElementById(elId); if(!el) return; const lst=_filt[key]||[]; el.innerHTML=lst.length?`<table class="rtable">${_headFull}`+lst.map(_rowFull).join('')+'</table>':'<div class="empty" style="padding:12px">در این دسته نتیجهٔ بسته‌ای نیست</div>'; });
+
+ // ── روزانه (همه روزها) — کارت‌های جمع‌وجور دقیقاً مثل صفحه اصلی (۲ ردیف با کلید)
+ try{
+  const _dailyAll=(STATE.results&&STATE.results.rows)||(STATE.feed||[]).filter(x=>x.result==='WIN'||x.result==='LOSS');
+  const _groupByDay={};
+  _dailyAll.forEach(x=>{ const k=(x.closed_at_tehran||tehranFull(x.closed_at)||'').split(' ')[0]||'—'; if(!_groupByDay[k]) _groupByDay[k]=[]; _groupByDay[k].push(x); });
+  const _days=Object.keys(_groupByDay).sort((a,b)=> b.localeCompare(a));
+  const _dailyChipsEl=document.getElementById('dailyChips');
+  if(_dailyChipsEl) _dailyChipsEl.innerHTML=['ALL',..._days.slice(0,8)].map(d=>`<button class="fchip ${DAILY_FILTER===d?'on':''}" onclick="setDailyFilter('${d}')">${d==='ALL'?'همه روزها':d}</button>`).join('');
+  let _dailyList=_dailyAll;
+  if(DAILY_FILTER!=='ALL') _dailyList=_groupByDay[DAILY_FILTER]||[];
+  const _dailyCardsEl=document.getElementById('dailyCards');
+  if(_dailyCardsEl){
+   if(!_dailyList.length) _dailyCardsEl.innerHTML='<div class="empty">هنوز معامله بسته‌ای نیست</div>';
+   else {
+    // کارت‌ها دقیقاً مثل خانه: ۲ ردیف با کلید (sigCard compact)
+    _dailyCardsEl.innerHTML=_dailyList.slice(0,80).map(sigCard).join('') + `<div class="ssub" style="text-align:center;margin:8px 0">${_dailyList.length} معامله — اسکرول آزاد</div>`;
+   }
+  }
+  const _dailyTableAllEl=document.getElementById('dailyTableAll');
+  if(_dailyTableAllEl) _dailyTableAllEl.innerHTML=_dailyList.length?`<table class="rtable">${_headFull}`+_dailyList.slice(0,120).map(_rowFull).join('')+'</table>':'<div class="empty">داده‌ای نیست</div>';
+ }catch(e){}
  // switches
  const c=(STATE.control||{}),base=Object.assign({},c.setups||{},PEND.setups||{});
  let html=`<div class="crow"><div style="flex:1"><b>توقف کل انتشار</b><span>master pause</span></div>
@@ -2092,6 +2231,8 @@ function render(){
   const t=fn[k]||{};return `<b style="font-size:11px;color:var(--tx)">${k}</b><div>`+
    Object.keys(t).filter(kk=>typeof t[kk]==='number'&&t[kk]>0).map(kk=>`<span class="funchip">${kk}: ${t[kk]}</span>`).join('')+'</div>';
  }).join('')||'<span class="ssub">—</span>';
+ // ── حفظ اسکرول برای صفحه روزانه (همه روزها) — رفع پرش فنری هر ۲ ثانیه
+ if(_wasDaily && !_isNavScrolling){ const _nowY=window.scrollY; if(Math.abs(_nowY-_saveY)>8){ requestAnimationFrame(()=>{ if((document.querySelector('.page.on')||{}).id==='pg-daily') window.scrollTo(0,_saveY); }); } }
  // notify on new hits
  if(('Notification'in window)&&Notification.permission==='granted'){
   (STATE.hits||[]).forEach(h=>{if(!NOTIF.has(h.code+h.kind)){NOTIF.add(h.code+h.kind);
@@ -2137,11 +2278,14 @@ document.getElementById('noteBtn').onclick=enablePush;
 /* r55: returning users with an existing subscription re-sync it silently */
 if(('Notification'in window)&&Notification.permission==='granted'&&'serviceWorker'in navigator)setTimeout(enablePush,2500);
 function go(t){
- document.querySelectorAll('.page').forEach(p=>p.classList.remove('on'));
- document.getElementById('pg-'+t).classList.add('on');
+ _isNavScrolling=true; document.querySelectorAll('.page').forEach(p=>p.classList.remove('on'));
+ const _el=document.getElementById('pg-'+t); if(_el) _el.classList.add('on');
  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
  window.scrollTo(0,0);
+ setTimeout(()=>_isNavScrolling=false,800);
 }
+function setDailyFilter(d){ DAILY_FILTER=d; render(); }
+window.addEventListener('scroll',()=>{ _lastScrollY=window.scrollY; }, {passive:true});
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>go(b.dataset.t));
 document.getElementById('refreshBtn').onclick=()=>{const b=document.getElementById('refreshBtn');b.classList.add('busy');load().finally(()=>setTimeout(()=>b.classList.remove('busy'),500))};
 /* control api */
@@ -2178,6 +2322,8 @@ function openDetail(sid){
   <div class="drow"><span>PnL (قیمت)</span><b class="${(x.pnl||0)>=0?'grn':'red'}">${x.pnl!=null?(x.pnl>0?'+':'')+x.pnl+'%':'—'}</b></div>
   ${x.pnl_lev!=null?`<div class="drow"><span>PnL (مارجین)</span><b class="${x.pnl_lev>=0?'grn':'red'}">${(x.pnl_lev>0?'+':'')+x.pnl_lev}%</b></div>`:''}
   ${x.pnl_usd!=null?`<div class="drow"><span>PnL (دلاری)</span><b class="${x.pnl_usd>=0?'grn':'red'}">${money(x.pnl_usd)}</b></div>`:''}
+  <div class="drow"><span>⏱ مدت پوزیشن</span><b>${fnum(x.duration||'—')}</b></div>
+  <div class="drow"><span>📅 بسته‌شدن (تهران)</span><b style="direction:ltr">${fnum(x.closed_at_tehran|| (x.closed_at?tehranFull(x.closed_at):'—'))}</b></div>
   <div class="dchart"><img loading="lazy" src="/app/api/chart/${encodeURIComponent(sid)}" alt="chart ${fnum(x.symbol)}" onerror="this.style.display='none';this.parentNode.insertAdjacentHTML('beforeend','<div class=empty style=border:0;background:none>📊 نمودار این سیگنال در دسترس نیست</div>')"></div>
   ${x.telegram_text?`<div class="explain">${x.telegram_text}</div>`:(x.summary?`<div class="explain">${fnum(x.summary)}</div>`:'')}
   <div class="ssub" style="margin-top:8px">🕓 ${ago(x.time)} • ${tehran(x.time)}</div>`;
