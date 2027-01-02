@@ -297,22 +297,77 @@ def handle_vip_list(chat_id, message_id=None):
     else:
         send_message(txt, chat_id, kb)
 
+def _apply_innov_live_remove(symbols: list[str]) -> tuple[int,int]:
+    """حذف دونه‌دونه از لیست زنده: هم به بلاک‌لیست می‌ره هم اگر الان فعال باشه فوراً از state پاک می‌شه."""
+    from database.bot_kv import get_json, set_json
+    from smart_money.ourbit_innovation import _KV_INNOV_BLOCKLIST_KEY
+    blk = get_json(_KV_INNOV_BLOCKLIST_KEY, []) or []
+    blk_set=set()
+    for x in blk:
+        bb=str(x or "").strip().upper().replace("/","").replace("_","").replace("-","")
+        if bb.endswith("USDT") and len(bb)>4: bb=bb[:-4]
+        if bb: blk_set.add(bb)
+    removed=0
+    for s in symbols:
+        ss=str(s or "").strip().upper().replace("/","").replace("_","").replace("-","")
+        if ss.endswith("USDT") and len(ss)>4: ss=ss[:-4]
+        if not ss: continue
+        if ss not in blk_set:
+            blk_set.add(ss); removed+=1
+    set_json(_KV_INNOV_BLOCKLIST_KEY, sorted(blk_set))
+    try:
+        state = get_json("sm_ourbit_innovation:state_v1", {}) or {}
+        tokens = state.get("tokens", {}) or {}
+        rejected = state.get("rejected", {}) or {}
+        import time as _t
+        now_ms = int(_t.time()*1000)
+        dirty=False
+        for s in symbols:
+            ss=str(s or "").strip().upper().replace("/","").replace("_","").replace("-","")
+            if ss.endswith("USDT") and len(ss)>4: ss=ss[:-4]
+            if ss in tokens:
+                tokens.pop(ss, None); dirty=True
+            if ss not in rejected:
+                rejected[ss]=now_ms; dirty=True
+        if dirty:
+            state["tokens"]=tokens; state["rejected"]=rejected
+            set_json("sm_ourbit_innovation:state_v1", state)
+    except Exception:
+        pass
+    try:
+        st=get_json("sm_ourbit_innovation:state_v1", {}) or {}
+        remain=len([k for k,v in (st.get("tokens") or {}).items() if (v or {}).get("status")=="ACTIVE"])
+    except Exception:
+        remain=0
+    return removed, remain
+
 def handle_exclusive_list(chat_id, message_id=None):
     items = _exclusive_bases_display()
     txt = _format_list("🔷 <b>لیست Exclusive (Ourbit Innovation)</b>", items)
+    live_actives=[]
     try:
         from database.bot_kv import get_json
         inn = get_json("sm_ourbit_innovation:state_v1", {}) or {}
         tracked = inn.get("tokens", {}) or {}
         if tracked:
-            actives = [k for k,v in tracked.items() if (v or {}).get("status")=="ACTIVE"]
-            txt += f"\n\n📡 <b>حالت زنده:</b> {len(actives)} فعال — " + ", ".join(f"<code>{_e(b)}</code>" for b in sorted(actives)[:20])
+            live_actives = [k for k,v in tracked.items() if (v or {}).get("status")=="ACTIVE"]
+            txt += f"\n\n📡 <b>حالت زنده:</b> {len(live_actives)} فعال — " + ", ".join(f"<code>{_e(b)}</code>" for b in sorted(live_actives)[:20])
+            if live_actives:
+                txt += "\n<i>برای حذف دونه‌دونه از زنده، روی دکمه زیر بزن</i>"
     except Exception:
         pass
-    kb = {"inline_keyboard": [
-        [{"text": "➕ افزودن", "callback_data": "exclusive_add"}, {"text": "➖ حذف", "callback_data": "exclusive_remove"}],
-        [{"text": "◀️ بازگشت", "callback_data": "main_menu"}]
-    ]}
+    kb_rows = [
+        [{"text": "➕ افزودن", "callback_data": "exclusive_add"}, {"text": "➖ حذف از لیست", "callback_data": "exclusive_remove"}],
+    ]
+    if live_actives:
+        row=[]
+        for b in sorted(live_actives)[:14]:
+            row.append({"text": f"🗑 {b}", "callback_data": f"innov_rm_{b}"})
+            if len(row)==2:
+                kb_rows.append(row); row=[]
+        if row: kb_rows.append(row)
+    kb_rows.append([{"text": "◀️ بازگشت", "callback_data": "main_menu"}])
+    kb = {"inline_keyboard": kb_rows}
     if message_id:
         edit_message(chat_id, message_id, txt, kb)
     else:
@@ -1779,6 +1834,12 @@ def handle_callback(callback_query):
             sym = data[7:]
             _apply_exclusive_remove([sym])
             send_message(f"✅ Exclusive حذف شد: <code>{_e(sym)}</code>", chat_id, main_menu_keyboard(uid))
+        else: answer_callback(callback_id, "فقط ادمین")
+    elif data.startswith("innov_rm_"):
+        if _is_admin(uid):
+            sym = data[9:]
+            _apply_innov_live_remove([sym])
+            send_message(f"✅ از زنده حذف و بلاک شد: <code>{_e(sym)}</code> — دیگر هشدار نمی‌آد", chat_id, main_menu_keyboard(uid))
         else: answer_callback(callback_id, "فقط ادمین")
     elif data == "education":
         handle_education(chat_id)
